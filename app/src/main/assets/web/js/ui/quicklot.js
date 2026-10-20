@@ -45,7 +45,7 @@ export class QuickLotCard {
     this.typeSeg = segmented([{ label: 'Market', value: 'market' }, { label: 'Pending', value: 'pending' }], this.st.type, (t) => this.setType(t));
     this.entryIn = numberInput({ onChange: (t) => this.onEntryTyped(t) });
     this.entryKind = h('span', { class: 'ql-note' }, '');
-    this.entryRow = h('span', { class: 'ql-entry' }, this.entryIn, this.entryKind);
+    this.entryRow = h('div', { class: 'ql-row' }, h('label', {}, 'Entry'), this.entryIn, this.entryKind);
     this.riskIn = numberInput({ value: String(v.riskPct), onChange: (t) => this.onRiskTyped(t) });
     this.riskMoneyEl = h('span', { class: 'ql-note' }, '');
     this.slIn = numberInput({ onChange: (t) => this.onDistTyped('sl', t) });
@@ -55,25 +55,29 @@ export class QuickLotCard {
     this.tpChk.addEventListener('change', () => this.setTpOn(this.tpChk.checked));
     this.tpIn = numberInput({ onChange: (t) => this.onDistTyped('tp', t) });
     this.tpPx = h('span', { class: 'ql-note' }, '');
-    this.rrEl = h('span', { class: 'ql-note' }, '');
     this.commEl = h('span', { class: 'ql-note' }, '');
     this.commIn = numberInput({ placeholder: 'per lot', onChange: (t) => this.onCommTyped(t), cls: 'small' });
     this.commentIn = h('input', { class: 'text', type: 'text', placeholder: 'comment (optional)', maxlength: '60' });
     this.commentIn.addEventListener('input', () => { this.st.comment = this.commentIn.value; });
-    this.linesBtn = h('button', { class: 'chip', onclick: () => this.toggleLines() }, 'Hide lines');
+    this.linesBtn = h('button', { class: 'chip', 'aria-label': 'Show or hide the lines', onclick: () => this.toggleLines() });
+    this.renderLinesBtn();
     this.askBtn = h('button', { class: 'chip', onclick: () => this.toggleAsk() }, '');
     this.renderAskBtn();
 
+    // compact on purpose: the chart must keep most of a phone screen while this is open
+    const cell = (label, input, sub) => h('div', { class: 'ql-cell' }, h('div', { class: 'ql-cell-label' }, label), input, sub);
     this.more = h('div', { class: 'ql-more' },
-      h('div', { class: 'ql-row' }, this.typeSlot = h('span', {}, this.typeSeg), this.entryRow),
-      h('div', { class: 'ql-row' }, h('label', {}, 'Risk %'), this.riskIn, this.riskMoneyEl),
-      h('div', { class: 'ql-row' }, h('label', { class: 'sl' }, 'SL pips'), this.slIn, this.slPx),
-      h('div', { class: 'ql-row' }, h('label', { class: 'tp' }, this.tpChk, ' TP pips'), this.tpIn, this.tpPx, this.rrEl),
+      h('div', { class: 'ql-row wrap' }, this.typeSlot = h('span', {}, this.typeSeg),
+        h('span', { class: 'ql-tools' }, this.linesBtn,
+          h('button', { class: 'chip', 'aria-label': 'Reset lines', onclick: () => this.resetLevels(true) }, icon('reset', 14)),
+          this.askBtn)),
+      this.entryRow,
+      h('div', { class: 'ql-grid' },
+        cell('Risk %', this.riskIn, this.riskMoneyEl),
+        cell(h('span', { class: 'sl' }, 'SL pips'), this.slIn, this.slPx),
+        cell(h('label', { class: 'tp' }, this.tpChk, 'TP pips'), this.tpIn, this.tpPx)),
       h('div', { class: 'ql-row' }, h('label', {}, 'Comm.'), this.commIn, this.commEl),
-      h('div', { class: 'ql-row' }, h('label', {}, 'Comment'), this.commentIn),
-      h('div', { class: 'ql-row chips' }, this.linesBtn,
-        h('button', { class: 'chip', onclick: () => this.resetLevels(true) }, icon('reset', 14), ' Reset lines'),
-        this.askBtn));
+      h('div', { class: 'ql-row' }, this.commentIn));
 
     this.card = h('div', { class: 'ql' },
       h('div', { class: 'ql-top' }, this.sellBtn, h('div', { class: 'ql-mid' }, this.lotsEl, this.spreadEl), this.buyBtn),
@@ -93,9 +97,13 @@ export class QuickLotCard {
     requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
   }
 
+  renderLinesBtn() {
+    clear(this.linesBtn, icon(this.st.showLines ? 'eye' : 'eyeOff', 14), ' Lines');
+  }
+
   renderAskBtn() {
     const on = this.settings.v.askBeforeSending;
-    clear(this.askBtn, on ? 'Ask first ✓' : 'Instant ⚡');
+    clear(this.askBtn, on ? 'Ask ✓' : 'Instant ⚡');
     this.askBtn.classList.toggle('warn', !on);
   }
 
@@ -107,7 +115,8 @@ export class QuickLotCard {
 
   toggleLines() {
     this.st.showLines = !this.st.showLines;
-    setText(this.linesBtn, this.st.showLines ? 'Hide lines' : 'Show lines');
+    this.renderLinesBtn();
+    toast(this.st.showLines ? 'Lines shown' : 'Lines hidden - BUY / SELL still work');
     this.refresh();
   }
 
@@ -296,14 +305,14 @@ export class QuickLotCard {
       const kind = pendingKind(this.st.side, c.entry, c.q.bid, c.q.ask);
       setText(this.entryKind, `${this.st.side === 'buy' ? 'Buy' : 'Sell'} ${KIND_LABEL[kind]}`);
     }
-    setText(this.riskMoneyEl, `${fmtMoney(c.money)} ${c.ccy}${c.adjusted === 'min' ? ` · min lot: ${fmt(c.riskPct, 2)}%` : ''}`);
+    // with the minimum lot the real risk (in the summary line) is above the target: amber
+    setText(this.riskMoneyEl, `${fmtMoney(c.money)} ${c.ccy}`);
     this.riskMoneyEl.classList.toggle('warn', c.adjusted === 'min');
     if (document.activeElement !== this.slIn) this.slIn.value = c.slDist ? pipFmt(c.slDist) : '';
     setText(this.slPx, c.sl > 0 ? c.sl.toFixed(d) : '');
     this.tpIn.disabled = !this.st.tpOn;
     if (document.activeElement !== this.tpIn) this.tpIn.value = this.st.tpOn && c.tpDist ? pipFmt(c.tpDist) : '';
     setText(this.tpPx, this.st.tpOn && c.tp > 0 ? c.tp.toFixed(d) : '');
-    setText(this.rrEl, c.rr ? `RR ${fmt(c.rr, 2)}` : '');
     if (c.commissionSource === 'broker') {
       this.commIn.style.display = 'none';
       setText(this.commEl, c.commission != null ? `${fmtMoney(c.commission)} ${c.ccy} per lot · from broker` : '… from broker');

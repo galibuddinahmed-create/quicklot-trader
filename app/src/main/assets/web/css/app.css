@@ -91,7 +91,7 @@ small, .small { font-size: 12px; }
 .ov-msg { inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-family: inherit; font-size: 14px; background: rgba(0, 0, 0, .4); padding: 20px; text-align: center; }
 
 /* ---- QuickLot card ---- */
-.ql-box { flex: none; background: var(--panel); border-top: 1px solid var(--line); }
+.ql-box { flex: none; background: var(--panel); border-top: 1px solid var(--line); overflow-x: hidden; }
 .ql { padding: 8px 10px 6px; }
 .ql.busy { opacity: .6; pointer-events: none; }
 .ql-top { display: flex; align-items: stretch; gap: 8px; }
@@ -110,14 +110,36 @@ small, .small { font-size: 12px; }
 .ql-sum { display: flex; align-items: center; gap: 6px; margin-top: 6px; color: var(--muted); font-size: 11.5px; font-family: var(--mono); }
 .ql-sum-text { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ql-chev { display: inline-flex; color: var(--muted); }
-.ql-more { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; max-height: 38vh; overflow-y: auto; }
-.ql-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
-.ql-row > label { width: 72px; flex: none; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 4px; }
-.ql-row input.num { min-height: 30px; padding: 4px 8px; }
-.ql-entry { display: flex; align-items: center; gap: 8px; }
-.ql-row > label.sl { color: #ff6b6b; }
-.ql-row > label.tp { color: #4ddc6a; }
-.ql-row.chips { flex-wrap: wrap; }
+.ql-more { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; max-height: 30vh; overflow-y: auto; }
+.ql-row { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.ql-row > label { width: 56px; flex: none; color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 4px; }
+.ql-row input.num, .ql-row input.text { min-height: 30px; padding: 4px 8px; }
+.ql-row .seg-btn { padding: 4px 10px; }
+.ql-row.wrap { flex-wrap: wrap; row-gap: 4px; }
+.ql-tools { margin-left: auto; display: flex; gap: 4px; }
+.ql-tools .chip { padding: 4px 8px; font-size: 12px; }
+.ql-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ql-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ql-cell-label { display: flex; align-items: center; gap: 4px; height: 18px; font-size: 12px; color: var(--muted); }
+.ql-cell-label input[type="checkbox"] { width: 15px; height: 15px; margin: 0; }
+.ql-cell input.num { width: 100%; min-height: 30px; padding: 4px 8px; }
+.ql-cell .ql-note { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ql-cell .sl { color: #ff6b6b; }
+.ql-cell .tp { color: #4ddc6a; display: flex; align-items: center; gap: 4px; }
+
+/* short portrait screens: the open card scrolls sooner */
+@media (orientation: portrait) and (max-height: 700px) {
+  .ql-more { max-height: 24vh; }
+}
+
+/* wide / landscape: the order card sits beside the chart instead of under it */
+@media (orientation: landscape) and (min-width: 560px) {
+  .screen-chart.active { display: grid; grid-template-columns: minmax(0, 1fr) 300px; grid-template-rows: auto minmax(0, 1fr); }
+  .chart-head { grid-column: 1 / -1; }
+  .chart-box { grid-column: 1; grid-row: 2; min-height: 0; }
+  .ql-box { grid-column: 2; grid-row: 2; border-top: 0; border-left: 1px solid var(--line); overflow-y: auto; }
+  .ql-more { max-height: none; overflow: visible; }
+}
 .ql-note { font-family: var(--mono); font-size: 12px; color: var(--muted); }
 .ql-note.pos { color: var(--pos); }
 .ql-note.warn { color: var(--warn); }
