@@ -4,7 +4,7 @@
 
 import { Emitter, roundTo, sleep, store, plainSymbol } from './util.js';
 import { CTraderClient } from '../ctrader/client.js';
-import { MockSocket } from '../ctrader/mock.js';
+import { MockSocket, practiceServer, livePracticeServer } from '../ctrader/mock.js';
 import {
   HOSTS, PT, ApiError, TradeSide, OrderType, ExecutionType, PositionStatus, TimeInForce,
 } from '../ctrader/protocol.js';
@@ -32,7 +32,7 @@ const money = (v, digits) => (Number(v) || 0) / 10 ** (digits ?? 2);
 export class Session extends Emitter {
   constructor() {
     super();
-    this.mode = null; // 'api' | 'practice'
+    this.mode = null; // 'api' | 'practice' (made-up prices) | 'live' (practice with live prices)
     this.client = null;
     this.status = 'idle';
     this.statusText = '';
@@ -61,7 +61,8 @@ export class Session extends Emitter {
 
   get ready() { return this.status === 'ready'; }
   get accountId() { return this.account?.ctidTraderAccountId; }
-  get practice() { return this.mode === 'practice'; }
+  /** Either practice mode: trades are simulated inside the app. */
+  get practice() { return this.mode === 'practice' || this.mode === 'live'; }
 
   /** Server time in ms (spot timestamps keep the phone's clock honest). */
   now() { return Date.now() + this.skewMs; }
@@ -83,13 +84,18 @@ export class Session extends Emitter {
 
   // ---- connecting -----------------------------------------------------------------------
 
-  /** mode 'api' needs auth { clientId, clientSecret, accessToken, refreshToken, expiresAt }. */
+  /**
+   * mode 'api' needs auth { clientId, clientSecret, accessToken, refreshToken, expiresAt };
+   * 'live' needs { oandaToken } for the price feed; 'practice' needs nothing.
+   */
   async start(mode, auth = {}) {
     this.stop();
     this.stopped = false;
     this.mode = mode;
     this.auth = { ...auth };
-    const socketFactory = mode === 'practice' ? () => new MockSocket() : (u) => new WebSocket(u);
+    const socketFactory = mode === 'practice' ? () => new MockSocket(practiceServer())
+      : mode === 'live' ? () => new MockSocket(livePracticeServer(auth.oandaToken))
+        : (u) => new WebSocket(u);
     this.client = new CTraderClient({ url: HOSTS.demo, socketFactory });
     this.client.on('message', (m) => this.onMessage(m));
     this.client.on('close', () => this.onClosed());
@@ -294,9 +300,13 @@ export class Session extends Emitter {
         if (p) { p.stopLoss = payload.stopPrice; this.emit('positions'); }
         return;
       }
-      case PT.SYMBOL_CHANGED_EVENT:
-        for (const id of payload.symbolId || []) { const s = this.symbols.get(id); if (s) s.details = null; }
+      case PT.SYMBOL_CHANGED_EVENT: {
+        // fetch the changed symbols again at once: screens read details synchronously
+        const ids = (payload.symbolId || []).filter((id) => this.symbols.get(id)?.details);
+        for (const id of ids) this.symbols.get(id).details = null;
+        this.details(ids).then(() => this.emit('symbols')).catch(() => {});
         return;
+      }
       case PT.ACCOUNTS_TOKEN_INVALIDATED_EVENT:
       case PT.ACCOUNT_DISCONNECT_EVENT:
       case PT.CLIENT_DISCONNECT_EVENT:

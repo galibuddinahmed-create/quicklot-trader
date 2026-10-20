@@ -15,7 +15,7 @@ import { TradesView, orderTypeName, orderPrice } from './ui/trades.js';
 import { WatchView, pickSymbol } from './ui/watchlist.js';
 import { StrengthView } from './ui/strengthView.js';
 import { MoreView } from './ui/more.js';
-import { ConnectView } from './ui/connect.js';
+import { ConnectView, OANDA_KEY } from './ui/connect.js';
 import { openChartSettings } from './ui/chartSettings.js';
 
 const MODE_KEY = 'ql.mode';
@@ -110,7 +110,7 @@ function renderTop() {
   const s = session;
   const a = s.accountSummary();
   clear(topAccount, s.practice ? h('b', { class: 'badge practice' }, 'PRACTICE') : h('b', { class: 'badge demo' }, 'DEMO'),
-    h('span', {}, s.practice ? '' : String(s.account?.traderLogin ?? '')));
+    h('span', {}, s.mode === 'live' ? 'live prices' : s.practice ? '' : String(s.account?.traderLogin ?? '')));
   if (a) {
     clear(topMoney,
       h('span', {}, h('small', {}, 'Bal '), fmtMoney(a.balance)),
@@ -236,8 +236,9 @@ show('chart');
 renderStatus();
 (async () => {
   const mode = store.get(MODE_KEY, null);
-  const auth = loadAuth();
-  if (mode === 'practice' || (mode === 'api' && auth.accessToken)) {
+  const oandaToken = store.get(OANDA_KEY, '');
+  const auth = mode === 'live' ? { oandaToken } : loadAuth();
+  if (mode === 'practice' || (mode === 'live' && oandaToken) || (mode === 'api' && auth.accessToken)) {
     try {
       await session.start(mode, auth);
       return;

@@ -7,6 +7,7 @@ A lean Android trading app for **cTrader demo accounts**, with the tools from th
 - **Currency strength**: the CurrencyStrengthMatrix ranking (H1 + H4, ATR-normalized) and POTENTIAL TRADES with PIVOT / ADX / STR / GAP.
 - Watchlist, open positions (modify SL / TP, close all or part), pending orders, last week's history.
 - **Practice mode** with simulated prices, so everything can be tried before Spotware approves the Open API app.
+- **Live practice**: real market prices (the middle of a free OANDA demo account's quotes) with raw-account spreads and commission you set, and trades simulated in the app. Needs an OANDA demo account's API token (oanda.com → Manage API Access → Generate).
 
 Only demo accounts are used: the app connects to cTrader's demo server and hides live accounts.
 

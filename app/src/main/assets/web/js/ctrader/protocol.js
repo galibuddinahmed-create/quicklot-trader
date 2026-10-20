@@ -173,6 +173,7 @@ const ERROR_TEXT = {
 };
 
 export function errorText(code, description) {
+  if (code === 'PRICE_FEED' && description) return description; // live practice: OANDA feed problems
   const known = ERROR_TEXT[code];
   if (known) return known;
   return description ? `${description} (${code})` : String(code || 'Unknown error');

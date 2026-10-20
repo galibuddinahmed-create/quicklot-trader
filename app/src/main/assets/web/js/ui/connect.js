@@ -5,8 +5,10 @@ import { h, clear, setText, toast } from './dom.js';
 import { bridge, native } from './bridge.js';
 import { AUTH_URL } from '../ctrader/protocol.js';
 import { loadAuth, saveAuth } from '../core/session.js';
+import { store } from '../core/util.js';
 
 export const DEFAULT_REDIRECT = 'https://localhost/quicklot-trader';
+export const OANDA_KEY = 'ql.oanda';
 
 export class ConnectView {
   /** onConnect(mode, auth) starts the session; it rejects with an Error to show. */
@@ -28,6 +30,8 @@ export class ConnectView {
     this.loginBtn = h('button', { class: 'btn primary wide', onclick: () => this.login() }, 'Log in with cTrader');
     this.tokenIn = h('input', { class: 'text', type: 'password', placeholder: 'access token', autocomplete: 'off' });
     this.refreshIn = h('input', { class: 'text', type: 'password', placeholder: 'refresh token', autocomplete: 'off' });
+    this.oandaIn = h('input', { class: 'text', type: 'password', placeholder: 'OANDA API token', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', value: store.get(OANDA_KEY, '') });
+    this.liveStatus = h('div', { class: 'status-line' });
 
     clear(this.root, h('div', { class: 'connect' },
       h('h1', {}, 'QuickLot Trader'),
@@ -52,9 +56,38 @@ export class ConnectView {
           h('button', { class: 'btn wide', onclick: () => this.useToken() }, 'Connect with this token'))),
 
       h('div', { class: 'card' },
+        h('h2', {}, 'Practice with live prices'),
+        h('p', { class: 'muted' }, 'Real market prices, with raw-account spreads and a commission you set (More → Live practice). Trades are simulated in the app, on a 10,000 USD practice account. The prices come from a free OANDA demo account; OANDA\'s own spreads are not used.'),
+        h('ol', { class: 'steps' },
+          h('li', {}, 'Open a free demo account at oanda.com. You only use it for the prices.'),
+          h('li', {}, 'Logged in at oanda.com, open your account menu → Manage API Access → Generate, and copy the token.'),
+          h('li', {}, 'Paste it here:')),
+        this.oandaIn,
+        h('button', { class: 'btn primary wide', onclick: () => this.livePractice() }, 'Start live practice'),
+        this.liveStatus),
+
+      h('div', { class: 'card' },
         h('h2', {}, 'Practice first'),
         h('p', { class: 'muted' }, 'Simulated prices for the 28 pairs, gold, oil and two indices, and a 10,000 USD practice account. Nothing is sent to cTrader. Use it to try the app while Spotware reviews yours.'),
         h('button', { class: 'btn wide', onclick: () => this.practice() }, 'Start practice mode'))));
+  }
+
+  async livePractice() {
+    const oandaToken = this.oandaIn.value.trim();
+    if (!oandaToken) { this.setLiveStatus('Paste the OANDA API token first.', 'error'); return; }
+    store.set(OANDA_KEY, oandaToken);
+    this.setLiveStatus('Connecting to the live price feed…');
+    try {
+      await this.onConnect('live', { oandaToken });
+      this.setLiveStatus('');
+    } catch (e) {
+      this.setLiveStatus(e.message, 'error');
+    }
+  }
+
+  setLiveStatus(text, kind = '') {
+    setText(this.liveStatus, text);
+    this.liveStatus.className = `status-line ${kind}`;
   }
 
   setStatus(text, kind = '') {

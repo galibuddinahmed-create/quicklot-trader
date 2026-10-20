@@ -40,11 +40,13 @@ small, .small { font-size: 12px; }
 /* ---- top bar & tabs ---- */
 .topbar { display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 12px; background: var(--panel); border-bottom: 1px solid var(--line); flex: none; }
 .topbar.warn { background: #2a2210; }
-.acct { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.acct { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; font-size: 13px; line-height: 1.1; flex: none; }
+.acct span { font-size: 10px; color: var(--muted); }
+.acct span:empty { display: none; }
 .badge { font-size: 11px; padding: 2px 6px; border-radius: 4px; letter-spacing: .4px; }
 .badge.demo { background: #1d3b66; color: #9cc3ff; }
 .badge.practice { background: #4a3a10; color: #ffd27a; }
-.money { flex: 1; display: flex; justify-content: flex-end; gap: 10px; font-family: var(--mono); font-size: 13px; white-space: nowrap; overflow: hidden; }
+.money { flex: 1; min-width: 0; display: flex; justify-content: flex-end; gap: 8px; font-family: var(--mono); font-size: 13px; white-space: nowrap; overflow: hidden; }
 .money small { color: var(--muted); font-family: inherit; }
 .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--dim); flex: none; }
 .dot.ready { background: var(--pos); }

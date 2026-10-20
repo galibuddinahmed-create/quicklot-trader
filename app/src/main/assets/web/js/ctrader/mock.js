@@ -1,22 +1,20 @@
-// Practice mode: a pretend cTrader server that runs inside the app. It speaks the same JSON
+// Practice modes: a pretend cTrader server that runs inside the app. It speaks the same JSON
 // messages as the real Open API, so every screen works the same way before Spotware has
-// approved the app. Prices are made up but consistent: each currency has its own smooth random
-// value in USD, and a pair is base / quote, so crosses, H1 and M5 all agree with each other.
+// approved the app.
+//
+//  - "practice": made-up prices. Each currency has its own smooth random value in USD and a pair
+//    is base / quote, so crosses, H1 and M5 all agree with each other.
+//  - "live practice": real market prices (mid of OANDA's demo feed, livefeed.js) with the app's own
+//    raw-account spread and commission around them. Trades are still filled here, not at a broker.
 
 import { PT, TradeSide, OrderType, OrderStatus, PositionStatus, ExecutionType, CommissionType } from './protocol.js';
 import { store } from '../core/util.js';
+import { settings } from '../core/settings.js';
+import { OandaFeed } from './livefeed.js';
 
-const ACCOUNT_ID = 900001;
 const MONEY_DIGITS = 2;
-const STATE_KEY = 'ql.practice';
 const START_BALANCE = 10000;
-
-// asset id, name, digits
-const ASSETS = [
-  [1, 'USD', 2], [2, 'EUR', 2], [3, 'GBP', 2], [4, 'JPY', 0], [5, 'AUD', 2], [6, 'NZD', 2], [7, 'CAD', 2], [8, 'CHF', 2],
-  [9, 'XAU', 2], [10, 'XTI', 2], [11, 'US30', 2], [12, 'GER40', 2],
-];
-const ASSET_ID = Object.fromEntries(ASSETS.map(([id, name]) => [name, id]));
+const CATEGORY_NAMES = ['Forex', 'Metals', 'Energy', 'Indices'];
 
 // value of one unit in USD around now, and how much it wanders (daily-ish volatility)
 const VALUE = {
@@ -25,30 +23,30 @@ const VALUE = {
   US30: [47250, 0.009], GER40: [24300 * 1.165, 0.01],
 };
 
-const CATEGORIES = [[1, 'Forex'], [2, 'Metals'], [3, 'Energy'], [4, 'Indices']];
-
-function symbolList() {
+/** Made-up symbols for plain practice mode. rawSpread is in price units. */
+function simulatedSymbols() {
   const fx = ['EURUSD', 'GBPUSD', 'AUDUSD', 'NZDUSD', 'USDJPY', 'USDCAD', 'USDCHF', 'EURGBP', 'EURJPY', 'EURCHF', 'EURAUD', 'EURNZD', 'EURCAD',
     'GBPJPY', 'GBPCHF', 'GBPAUD', 'GBPNZD', 'GBPCAD', 'AUDJPY', 'AUDNZD', 'AUDCAD', 'AUDCHF', 'NZDJPY', 'NZDCAD', 'NZDCHF', 'CADJPY', 'CADCHF', 'CHFJPY'];
   const list = fx.map((name, i) => {
     const jpy = name.endsWith('JPY');
-    const major = i < 7;
+    const pipPosition = jpy ? 2 : 4;
+    const spreadPips = name === 'EURUSD' ? 0.1 : i < 7 ? 0.3 : 0.9;
     return {
-      symbolId: i + 1, name, base: name.slice(0, 3), quote: name.slice(3), category: 1,
-      digits: jpy ? 3 : 5, pipPosition: jpy ? 2 : 4, lotSize: 10000000, minVolume: 100000, stepVolume: 100000, maxVolume: 1000000000,
-      spreadPips: name === 'EURUSD' ? 0.1 : major ? 0.3 : 0.9, commission: [CommissionType.USD_PER_MILLION_USD, 30e8],
+      symbolId: i + 1, name, base: name.slice(0, 3), quote: name.slice(3), category: 'Forex',
+      digits: jpy ? 3 : 5, pipPosition, lotSize: 10000000, minVolume: 100000, stepVolume: 100000, maxVolume: 1000000000,
+      rawSpread: spreadPips * 10 ** -pipPosition, commission: [CommissionType.USD_PER_MILLION_USD, 30e8],
     };
   });
   list.push(
-    { symbolId: 41, name: 'XAUUSD', base: 'XAU', quote: 'USD', category: 2, digits: 2, pipPosition: 1, lotSize: 10000, minVolume: 100, stepVolume: 100, maxVolume: 10000000, spreadPips: 1.5, commission: [CommissionType.USD_PER_MILLION_USD, 30e8] },
-    { symbolId: 42, name: 'XTIUSD', base: 'XTI', quote: 'USD', category: 3, digits: 2, pipPosition: 2, lotSize: 100000, minVolume: 1000, stepVolume: 1000, maxVolume: 100000000, spreadPips: 3, commission: null },
-    { symbolId: 43, name: 'US30', base: 'US30', quote: 'USD', category: 4, digits: 2, pipPosition: 0, lotSize: 100, minVolume: 1, stepVolume: 1, maxVolume: 100000, spreadPips: 1.5, commission: null },
-    { symbolId: 44, name: 'GER40', base: 'GER40', quote: 'EUR', category: 4, digits: 2, pipPosition: 0, lotSize: 100, minVolume: 1, stepVolume: 1, maxVolume: 100000, spreadPips: 1.0, commission: null },
+    { symbolId: 41, name: 'XAUUSD', base: 'XAU', quote: 'USD', category: 'Metals', digits: 2, pipPosition: 1, lotSize: 10000, minVolume: 100, stepVolume: 100, maxVolume: 10000000, rawSpread: 0.15, commission: [CommissionType.USD_PER_MILLION_USD, 30e8] },
+    { symbolId: 42, name: 'XTIUSD', base: 'XTI', quote: 'USD', category: 'Energy', digits: 2, pipPosition: 2, lotSize: 100000, minVolume: 1000, stepVolume: 1000, maxVolume: 100000000, rawSpread: 0.03, commission: null },
+    { symbolId: 43, name: 'US30', base: 'US30', quote: 'USD', category: 'Indices', digits: 2, pipPosition: 0, lotSize: 100, minVolume: 1, stepVolume: 1, maxVolume: 100000, rawSpread: 1.5, commission: null },
+    { symbolId: 44, name: 'GER40', base: 'GER40', quote: 'EUR', category: 'Indices', digits: 2, pipPosition: 0, lotSize: 100, minVolume: 1, stepVolume: 1, maxVolume: 100000, rawSpread: 1.0, commission: null },
   );
   return list;
 }
 
-// ---- smooth deterministic noise ------------------------------------------------------------
+// ---- smooth deterministic noise (plain practice prices) -----------------------------------
 
 function hash(seed, i) {
   let h = (seed * 374761393 + i * 668265263) | 0;
@@ -77,32 +75,77 @@ function logValue(ccy, t) {
 
 const usdValue = (ccy, t) => VALUE[ccy][0] * Math.exp(logValue(ccy, t) - (ccy === 'USD' ? 0 : logValue('USD', t)));
 
-function midPrice(sym, t) {
+function simulatedMid(sym, t) {
   return usdValue(sym.base, t) / usdValue(sym.quote, t);
+}
+
+const SECS = { 1: 60, 5: 300, 7: 900, 8: 1800, 9: 3600, 10: 14400, 12: 86400 };
+
+function encodeBar(t, o, h, l, c, v) {
+  const lowI = Math.round(l * 1e5);
+  return {
+    utcTimestampInMinutes: Math.round(t / 60), low: lowI, deltaOpen: Math.round(o * 1e5) - lowI,
+    deltaHigh: Math.round(h * 1e5) - lowI, deltaClose: Math.round(c * 1e5) - lowI, volume: v,
+  };
 }
 
 // ---- the pretend server ---------------------------------------------------------------------
 
 export class MockServer {
-  constructor() {
-    this.symbols = symbolList();
-    this.byId = new Map(this.symbols.map((s) => [s.symbolId, s]));
+  /** kind 'sim' (made-up prices) or 'live' (OANDA prices, needs token). */
+  constructor({ kind = 'sim', token = null } = {}) {
+    this.kind = kind;
+    this.live = kind === 'live';
+    this.token = token;
+    this.accountId = this.live ? 900002 : 900001;
+    this.login = this.live ? 3150002 : 3150001;
+    this.broker = this.live ? 'Live practice' : 'Practice';
+    this.stateKey = this.live ? 'ql.livepractice' : 'ql.practice';
     this.sockets = new Set();
     this.subs = new Set();
     this.jitter = new Map();
     this.load();
-    this.timer = setInterval(() => this.tick(), 400);
+    if (this.live) {
+      this.feed = new OandaFeed(token);
+      this.setSymbols([]);
+      this.ready = this.feed.init().then(() => {
+        this.setSymbols(this.feed.symbols);
+        this.offFeed = this.feed.onPrices((changed) => this.onFeed(changed));
+      });
+      this.ready.catch(() => { this.failed = true; }); // reported to whoever connects; the next try starts afresh
+    } else {
+      this.setSymbols(simulatedSymbols());
+      this.ready = Promise.resolve();
+      this.timer = setInterval(() => this.tick(), 400);
+    }
+  }
+
+  setSymbols(list) {
+    this.symbols = list;
+    this.byId = new Map(list.map((s) => [s.symbolId, s]));
+    this.byOanda = new Map(list.map((s) => [s.oanda, s]));
+    const names = ['USD'];
+    for (const s of list) for (const a of [s.base, s.quote]) if (!names.includes(a)) names.push(a);
+    this.assets = names.map((name, i) => ({ assetId: i + 1, name, displayName: name, digits: name === 'JPY' ? 0 : 2 }));
+    this.assetId = Object.fromEntries(this.assets.map((a) => [a.name, a.assetId]));
+  }
+
+  destroy() {
+    clearInterval(this.timer);
+    this.feed?.stop();
+    this.offFeed?.();
+    for (const s of [...this.sockets]) s.close();
   }
 
   load() {
-    const s = store.get(STATE_KEY, null);
+    const s = store.get(this.stateKey, null);
     this.state = s && s.v === 1 ? s : { v: 1, balance: START_BALANCE * 100, nextId: 1000, positions: [], orders: [], deals: [] };
   }
 
   save() {
     // keep the last 300 deals so the saved practice account stays small
     this.state.deals = this.state.deals.slice(-300);
-    store.set(STATE_KEY, this.state);
+    store.set(this.stateKey, this.state);
   }
 
   reset() {
@@ -112,11 +155,23 @@ export class MockServer {
 
   nextId() { return ++this.state.nextId; }
 
-  quote(sym, t = Date.now() / 1000) {
-    const j = this.jitter.get(sym.symbolId) || 0;
-    const mid = midPrice(sym, t) * (1 + j);
-    const pip = 10 ** -sym.pipPosition;
-    const half = (sym.spreadPips * pip) / 2;
+  /** Spread in price units: live practice uses the raw-account table times the user's factor. */
+  spread(sym) {
+    if (!this.live) return sym.rawSpread;
+    const f = Number(settings.v.live?.spreadFactor);
+    return sym.rawSpread * (f > 0 ? f : 1);
+  }
+
+  mid(sym, t = Date.now() / 1000) {
+    if (this.live) return this.feed.mid(sym);
+    return simulatedMid(sym, t) * (1 + (this.jitter.get(sym.symbolId) || 0));
+  }
+
+  /** { bid, ask } around the mid, or null while there is no price. */
+  quote(sym) {
+    const mid = this.mid(sym);
+    if (!(mid > 0)) return null;
+    const half = this.spread(sym) / 2;
     const f = 10 ** sym.digits;
     const bid = Math.round((mid - half) * f) / f;
     let ask = Math.round((mid + half) * f) / f;
@@ -124,17 +179,34 @@ export class MockServer {
     return { bid, ask };
   }
 
-  /** USD per unit of an asset, for conversions inside the simulator. */
-  usdPer(assetName) {
-    return usdValue(assetName, Date.now() / 1000);
+  tradeable(sym) {
+    return !this.live || this.feed.tradeable(sym);
   }
 
+  /** USD per unit of an asset, for P&L, margin and commission inside the simulator. */
+  usdPer(asset, depth = 0) {
+    if (asset === 'USD') return 1;
+    if (!this.live) return usdValue(asset, Date.now() / 1000);
+    for (const s of this.symbols) {
+      if (s.base === asset && s.quote === 'USD') return this.mid(s) || 0;
+      if (s.base === 'USD' && s.quote === asset) { const m = this.mid(s); return m ? 1 / m : 0; }
+    }
+    if (depth < 1) {
+      const s = this.symbols.find((x) => x.base === asset);
+      if (s) return (this.mid(s) || 0) * this.usdPer(s.quote, depth + 1);
+    }
+    return 0;
+  }
+
+  // the OANDA feed only polls while the app is connected to this server
   connect(socket) {
     this.sockets.add(socket);
+    if (this.feed) this.feed.paused = false;
   }
 
   disconnect(socket) {
     this.sockets.delete(socket);
+    if (this.feed && !this.sockets.size) this.feed.paused = true;
   }
 
   send(socket, payloadType, payload, clientMsgId) {
@@ -147,18 +219,24 @@ export class MockServer {
   }
 
   error(socket, clientMsgId, errorCode, description) {
-    this.send(socket, PT.OA_ERROR_RES, { ctidTraderAccountId: ACCOUNT_ID, errorCode, description }, clientMsgId);
+    this.send(socket, PT.OA_ERROR_RES, { ctidTraderAccountId: this.accountId, errorCode, description }, clientMsgId);
   }
 
   orderError(socket, clientMsgId, errorCode, description) {
-    this.send(socket, PT.ORDER_ERROR_EVENT, { ctidTraderAccountId: ACCOUNT_ID, errorCode, description }, clientMsgId);
+    this.send(socket, PT.ORDER_ERROR_EVENT, { ctidTraderAccountId: this.accountId, errorCode, description }, clientMsgId);
   }
 
   handle(socket, raw) {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
-    const { payloadType, payload = {}, clientMsgId } = msg;
-    const reply = (pt, p) => this.send(socket, pt, { ctidTraderAccountId: ACCOUNT_ID, ...p }, clientMsgId);
+    this.ready.then(
+      () => this.dispatch(socket, msg),
+      (e) => { if (msg.payloadType !== PT.HEARTBEAT) this.error(socket, msg.clientMsgId, 'PRICE_FEED', e.message); },
+    );
+  }
+
+  dispatch(socket, { payloadType, payload = {}, clientMsgId }) {
+    const reply = (pt, p) => this.send(socket, pt, { ctidTraderAccountId: this.accountId, ...p }, clientMsgId);
     switch (payloadType) {
       case PT.HEARTBEAT: return;
       case PT.VERSION_REQ: return this.send(socket, PT.VERSION_RES, { version: '102' }, clientMsgId);
@@ -166,16 +244,15 @@ export class MockServer {
       case PT.GET_ACCOUNTS_BY_TOKEN_REQ:
         return this.send(socket, PT.GET_ACCOUNTS_BY_TOKEN_RES, {
           accessToken: payload.accessToken, permissionScope: 1,
-          ctidTraderAccount: [{ ctidTraderAccountId: ACCOUNT_ID, isLive: false, traderLogin: 3150001, brokerTitleShort: 'Practice' }],
+          ctidTraderAccount: [{ ctidTraderAccountId: this.accountId, isLive: false, traderLogin: this.login, brokerTitleShort: this.broker }],
         }, clientMsgId);
       case PT.REFRESH_TOKEN_REQ:
         return this.send(socket, PT.REFRESH_TOKEN_RES, { accessToken: 'practice', tokenType: 'bearer', expiresIn: 2628000, refreshToken: 'practice' }, clientMsgId);
       case PT.ACCOUNT_AUTH_REQ: return reply(PT.ACCOUNT_AUTH_RES, {});
       case PT.TRADER_REQ: return reply(PT.TRADER_RES, { trader: this.trader() });
-      case PT.ASSET_LIST_REQ:
-        return reply(PT.ASSET_LIST_RES, { asset: ASSETS.map(([assetId, name, digits]) => ({ assetId, name, displayName: name, digits })) });
+      case PT.ASSET_LIST_REQ: return reply(PT.ASSET_LIST_RES, { asset: this.assets });
       case PT.SYMBOL_CATEGORY_REQ:
-        return reply(PT.SYMBOL_CATEGORY_RES, { symbolCategory: CATEGORIES.map(([id, name]) => ({ id, assetClassId: id, name })) });
+        return reply(PT.SYMBOL_CATEGORY_RES, { symbolCategory: CATEGORY_NAMES.map((name, i) => ({ id: i + 1, assetClassId: i + 1, name })) });
       case PT.SYMBOLS_LIST_REQ:
         return reply(PT.SYMBOLS_LIST_RES, { symbol: this.symbols.map((s) => this.light(s)) });
       case PT.SYMBOL_BY_ID_REQ:
@@ -191,11 +268,16 @@ export class MockServer {
       case PT.UNSUBSCRIBE_SPOTS_REQ:
         for (const id of payload.symbolId || []) this.subs.delete(Number(id));
         return reply(PT.UNSUBSCRIBE_SPOTS_RES, {});
-      case PT.GET_TRENDBARS_REQ: return reply(PT.GET_TRENDBARS_RES, { period: payload.period, symbolId: payload.symbolId, trendbar: this.trendbars(payload) });
+      case PT.GET_TRENDBARS_REQ:
+        this.trendbars(payload).then(
+          (trendbar) => reply(PT.GET_TRENDBARS_RES, { period: payload.period, symbolId: payload.symbolId, trendbar }),
+          (e) => this.error(socket, clientMsgId, 'PRICE_FEED', e.message),
+        );
+        return;
       case PT.RECONCILE_REQ:
         return reply(PT.RECONCILE_RES, { position: this.state.positions.map((p) => this.withMargin(p)), order: this.state.orders });
       case PT.GET_POSITION_UNREALIZED_PNL_REQ:
-        return reply(PT.GET_POSITION_UNREALIZED_PNL_RES, { moneyDigits: MONEY_DIGITS, positionUnrealizedPnL: this.state.positions.map((p) => this.pnl(p)) });
+        return reply(PT.GET_POSITION_UNREALIZED_PNL_RES, { moneyDigits: MONEY_DIGITS, positionUnrealizedPnL: this.state.positions.map((p) => this.pnl(p)).filter(Boolean) });
       case PT.DEAL_LIST_REQ: {
         const from = Number(payload.fromTimestamp) || 0, to = Number(payload.toTimestamp) || Date.now();
         return reply(PT.DEAL_LIST_RES, { deal: this.state.deals.filter((d) => d.executionTimestamp >= from && d.executionTimestamp <= to), hasMore: false });
@@ -212,13 +294,23 @@ export class MockServer {
 
   trader() {
     return {
-      ctidTraderAccountId: ACCOUNT_ID, balance: this.state.balance, depositAssetId: ASSET_ID.USD, leverageInCents: 50000,
-      accountType: 'HEDGED', accessRights: 'FULL_ACCESS', traderLogin: 3150001, brokerName: 'Practice', moneyDigits: MONEY_DIGITS,
+      ctidTraderAccountId: this.accountId, balance: this.state.balance, depositAssetId: this.assetId.USD, leverageInCents: 50000,
+      accountType: 'HEDGED', accessRights: 'FULL_ACCESS', traderLogin: this.login, brokerName: this.broker, moneyDigits: MONEY_DIGITS,
     };
   }
 
   light(s) {
-    return { symbolId: s.symbolId, symbolName: s.name, enabled: true, baseAssetId: ASSET_ID[s.base], quoteAssetId: ASSET_ID[s.quote], symbolCategoryId: s.category, description: s.name, sortingNumber: s.symbolId };
+    return {
+      symbolId: s.symbolId, symbolName: s.name, enabled: true, baseAssetId: this.assetId[s.base], quoteAssetId: this.assetId[s.quote],
+      symbolCategoryId: CATEGORY_NAMES.indexOf(s.category) + 1, description: s.name, sortingNumber: s.symbolId,
+    };
+  }
+
+  /** [type, rate] of the commission: live practice charges the user's raw-account commission. */
+  commissionRule(s) {
+    if (!this.live) return s.commission;
+    const c = Number(settings.v.live?.commission) || 0;
+    return s.commissionable && c > 0 ? [CommissionType.USD_PER_LOT, Math.round(c * 1e8)] : null;
   }
 
   full(s) {
@@ -229,12 +321,18 @@ export class MockServer {
       slDistance: 0, tpDistance: 0, distanceSetIn: 'SYMBOL_DISTANCE_IN_POINTS', tradingMode: 'ENABLED',
       swapLong: -0.5, swapShort: -0.3,
     };
-    if (s.commission) { out.commissionType = s.commission[0]; out.preciseTradingCommissionRate = s.commission[1]; }
+    const rule = this.commissionRule(s);
+    if (rule) { out.commissionType = rule[0]; out.preciseTradingCommissionRate = rule[1]; }
     return out;
   }
 
+  /** Tells connected apps to fetch the symbols again (commission changed in settings). */
+  symbolsChanged() {
+    this.broadcast(PT.SYMBOL_CHANGED_EVENT, { ctidTraderAccountId: this.accountId, symbolId: this.symbols.map((s) => s.symbolId) });
+  }
+
   conversionChain(first, last) {
-    const name = (id) => ASSETS.find((a) => a[0] === id)?.[1];
+    const name = (id) => this.assets.find((a) => a.assetId === id)?.name;
     const a = name(first), b = name(last);
     if (!a || !b || a === b) return [];
     const direct = this.symbols.find((s) => (s.base === a && s.quote === b) || (s.base === b && s.quote === a));
@@ -244,46 +342,54 @@ export class MockServer {
     return one && two ? [this.light(one), this.light(two)] : [];
   }
 
-  trendbars({ symbolId, period, fromTimestamp, toTimestamp, count }) {
+  async trendbars({ symbolId, period, fromTimestamp, toTimestamp, count }) {
     const sym = this.byId.get(Number(symbolId));
-    const secs = { 1: 60, 5: 300, 7: 900, 8: 1800, 9: 3600, 10: 14400, 12: 86400 }[Number(period)];
+    const secs = SECS[Number(period)];
     if (!sym || !secs) return [];
     const now = Date.now() / 1000;
     const to = Math.min(now, (Number(toTimestamp) || now * 1000) / 1000);
-    let first = Math.floor(((Number(fromTimestamp) || 0) / 1000) / secs) * secs;
+    const from = (Number(fromTimestamp) || 0) / 1000;
+    const half = this.spread(sym) / 2;
+    const f = 10 ** sym.digits;
+    const bid = (p) => Math.round((p - half) * f) / f; // bars are bid prices, as in cTrader and MT5
+    if (this.live) {
+      const mids = await this.feed.candles(sym, Number(period), Number(count) || 500, to);
+      const q = this.quote(sym);
+      const bars = mids.filter((b) => b.t >= from - secs && b.t <= to);
+      return bars.map((b, i) => {
+        let c = bid(b.c);
+        if (i === bars.length - 1 && q && b.t + secs > now) c = q.bid; // the forming bar ends at the current bid
+        return encodeBar(b.t, bid(b.o), Math.max(bid(b.h), c), Math.min(bid(b.l), c), c, b.v);
+      });
+    }
+    let first = Math.floor(from / secs) * secs;
     const lastStart = Math.floor(to / secs) * secs;
     if (count) first = Math.max(first, lastStart - (Number(count) - 1) * secs);
     first = Math.max(first, lastStart - 5000 * secs);
     const samples = Math.min(60, Math.max(4, secs / 60));
-    const bars = [];
-    const f = 10 ** sym.digits;
+    const out = [];
     for (let t = first; t <= lastStart; t += secs) {
       const end = Math.min(t + secs, now);
       let o = 0, h = -Infinity, l = Infinity, c = 0;
       for (let k = 0; k <= samples; k++) {
-        const x = t + ((end - t) * k) / samples;
-        const p = Math.round((midPrice(sym, x) - (sym.spreadPips * 10 ** -sym.pipPosition) / 2) * f) / f;
+        const p = bid(simulatedMid(sym, t + ((end - t) * k) / samples));
         if (k === 0) o = p;
         if (p > h) h = p;
         if (p < l) l = p;
         c = p;
       }
       if (t === lastStart) c = this.quote(sym).bid;
-      h = Math.max(h, c); l = Math.min(l, c);
-      const lowI = Math.round(l * 1e5);
-      bars.push({
-        utcTimestampInMinutes: t / 60, low: lowI, deltaOpen: Math.round(o * 1e5) - lowI,
-        deltaHigh: Math.round(h * 1e5) - lowI, deltaClose: Math.round(c * 1e5) - lowI, volume: 100 + Math.floor(Math.random() * 50),
-      });
+      out.push(encodeBar(t, o, Math.max(h, c), Math.min(l, c), c, 100 + Math.floor(Math.random() * 50)));
     }
-    return bars;
+    return out;
   }
 
   spot(id) {
     const sym = this.byId.get(id);
     if (!sym) return;
     const q = this.quote(sym);
-    this.broadcast(PT.SPOT_EVENT, { ctidTraderAccountId: ACCOUNT_ID, symbolId: id, bid: Math.round(q.bid * 1e5), ask: Math.round(q.ask * 1e5), timestamp: Date.now() });
+    if (!q) return;
+    this.broadcast(PT.SPOT_EVENT, { ctidTraderAccountId: this.accountId, symbolId: id, bid: Math.round(q.bid * 1e5), ask: Math.round(q.ask * 1e5), timestamp: Date.now() });
   }
 
   tick() {
@@ -298,25 +404,39 @@ export class MockServer {
     this.checkTriggers();
   }
 
+  /** Live practice: new OANDA prices arrived (names of the instruments whose mid changed). */
+  onFeed(changed) {
+    if (!this.sockets.size) return;
+    for (const name of changed) {
+      const sym = this.byOanda.get(name);
+      if (sym && this.subs.has(sym.symbolId)) this.spot(sym.symbolId);
+    }
+    this.checkTriggers();
+  }
+
   // ---- trading ----
 
   units(sym, volume) { return volume / 100; }
 
+  /** One-way commission in USD (= the deposit currency) for `volume`. */
   oneWayCommission(sym, volume) {
-    if (!sym.commission) return 0;
+    const rule = this.commissionRule(sym);
+    if (!rule) return 0;
     const units = this.units(sym, volume);
-    return (sym.commission[1] / 1e8) * (units * this.usdPer(sym.base)) / 1e6; // USD (= deposit)
+    if (rule[0] === CommissionType.USD_PER_LOT) return (rule[1] / 1e8) * (volume / sym.lotSize);
+    return (rule[1] / 1e8) * (units * this.usdPer(sym.base)) / 1e6;
   }
 
   withMargin(p) {
     const sym = this.byId.get(p.tradeData.symbolId);
-    const usedMargin = Math.round((this.units(sym, p.tradeData.volume) * this.usdPer(sym.base)) / 500 * 100);
+    const usedMargin = sym ? Math.round((this.units(sym, p.tradeData.volume) * this.usdPer(sym.base)) / 500 * 100) : 0;
     return { ...p, usedMargin, moneyDigits: MONEY_DIGITS };
   }
 
   pnl(p) {
     const sym = this.byId.get(p.tradeData.symbolId);
-    const q = this.quote(sym);
+    const q = sym && this.quote(sym);
+    if (!q) return null;
     const buy = p.tradeData.tradeSide === TradeSide.BUY;
     const exit = buy ? q.bid : q.ask;
     const gross = (buy ? exit - p.price : p.price - exit) * this.units(sym, p.tradeData.volume) * this.usdPer(sym.quote);
@@ -325,14 +445,23 @@ export class MockServer {
   }
 
   exec(executionType, extra, socket, clientMsgId) {
-    const payload = { ctidTraderAccountId: ACCOUNT_ID, executionType, ...extra };
+    const payload = { ctidTraderAccountId: this.accountId, executionType, ...extra };
     if (socket) this.send(socket, PT.EXECUTION_EVENT, payload, clientMsgId);
     for (const s of this.sockets) if (s !== socket) this.send(s, PT.EXECUTION_EVENT, payload);
   }
 
+  /** Common checks before trading a symbol; returns an error [code, text] or null. */
+  cannotTrade(sym) {
+    if (!sym) return ['SYMBOL_NOT_FOUND', 'Unknown symbol'];
+    if (!this.tradeable(sym)) return ['MARKET_CLOSED', `${sym.name} is closed right now (no live prices)`];
+    if (!this.quote(sym)) return ['NO_QUOTES', 'No price yet'];
+    return null;
+  }
+
   newOrder(socket, r, clientMsgId) {
     const sym = this.byId.get(Number(r.symbolId));
-    if (!sym) return this.orderError(socket, clientMsgId, 'SYMBOL_NOT_FOUND', 'Unknown symbol');
+    const why = this.cannotTrade(sym);
+    if (why) return this.orderError(socket, clientMsgId, ...why);
     const volume = Number(r.volume);
     if (!(volume >= sym.minVolume) || volume % sym.stepVolume !== 0 || volume > sym.maxVolume) {
       return this.orderError(socket, clientMsgId, 'TRADING_BAD_VOLUME', 'Volume not allowed');
@@ -352,7 +481,15 @@ export class MockServer {
       const takeProfit = tp != null ? Math.round((side === TradeSide.BUY ? price + tp : price - tp) * f) / f : undefined;
       const order = { orderId, tradeData, orderType: OrderType.MARKET, orderStatus: OrderStatus.ACCEPTED, timeInForce: 3 };
       this.exec(ExecutionType.ORDER_ACCEPTED, { order }, socket, clientMsgId);
-      setTimeout(() => this.fill(socket, clientMsgId, sym, order, price, stopLoss, takeProfit), 120);
+      setTimeout(() => {
+        // filled at the price of the moment, like a real market order (stop / target keep their distance)
+        const q2 = this.quote(sym) || q;
+        const fill = side === TradeSide.BUY ? q2.ask : q2.bid;
+        const shift = fill - price;
+        this.fill(socket, clientMsgId, sym, order, fill,
+          stopLoss != null ? Math.round((stopLoss + shift) * f) / f : undefined,
+          takeProfit != null ? Math.round((takeProfit + shift) * f) / f : undefined);
+      }, 120);
       return;
     }
     if (type !== OrderType.LIMIT && type !== OrderType.STOP) return this.orderError(socket, clientMsgId, 'INVALID_REQUEST', 'Practice mode supports market, limit and stop orders');
@@ -395,7 +532,8 @@ export class MockServer {
     const p = this.state.positions.find((x) => x.positionId === Number(r.positionId));
     if (!p) return this.orderError(socket, clientMsgId, 'POSITION_NOT_FOUND', 'Position not found');
     const sym = this.byId.get(p.tradeData.symbolId);
-    const q = this.quote(sym);
+    const q = sym && this.quote(sym);
+    if (!q) return this.orderError(socket, clientMsgId, 'NO_QUOTES', 'No price yet');
     const buy = p.tradeData.tradeSide === TradeSide.BUY;
     const sl = r.stopLoss ? Number(r.stopLoss) : null, tp = r.takeProfit ? Number(r.takeProfit) : null;
     if (sl != null && (buy ? sl >= q.bid : sl <= q.ask)) return this.orderError(socket, clientMsgId, 'TRADING_BAD_STOPS', 'Stop loss is on the wrong side of the market');
@@ -410,8 +548,10 @@ export class MockServer {
   closeRequest(socket, r, clientMsgId) {
     const p = this.state.positions.find((x) => x.positionId === Number(r.positionId));
     if (!p) return this.orderError(socket, clientMsgId, 'POSITION_NOT_FOUND', 'Position not found');
-    const volume = Math.min(Number(r.volume), p.tradeData.volume);
     const sym = this.byId.get(p.tradeData.symbolId);
+    const why = this.cannotTrade(sym);
+    if (why) return this.orderError(socket, clientMsgId, ...why);
+    const volume = Math.min(Number(r.volume), p.tradeData.volume);
     if (!(volume > 0) || volume % sym.stepVolume !== 0) return this.orderError(socket, clientMsgId, 'TRADING_BAD_VOLUME', 'Volume not allowed');
     this.close(p, volume, socket, clientMsgId, false);
   }
@@ -472,7 +612,8 @@ export class MockServer {
   checkTriggers() {
     for (const o of [...this.state.orders]) {
       const sym = this.byId.get(o.tradeData.symbolId);
-      const q = this.quote(sym);
+      const q = sym && this.tradeable(sym) && this.quote(sym);
+      if (!q) continue;
       const buy = o.tradeData.tradeSide === TradeSide.BUY;
       const lim = o.orderType === OrderType.LIMIT;
       const px = lim ? o.limitPrice : o.stopPrice;
@@ -483,7 +624,8 @@ export class MockServer {
     }
     for (const p of [...this.state.positions]) {
       const sym = this.byId.get(p.tradeData.symbolId);
-      const q = this.quote(sym);
+      const q = sym && this.tradeable(sym) && this.quote(sym);
+      if (!q) continue;
       const buy = p.tradeData.tradeSide === TradeSide.BUY;
       const px = buy ? q.bid : q.ask;
       const slHit = p.stopLoss && (buy ? px <= p.stopLoss : px >= p.stopLoss);
@@ -493,17 +635,32 @@ export class MockServer {
   }
 }
 
-let server = null;
+const servers = { sim: null, live: null };
+
+/** The made-up-prices practice server. */
 export function practiceServer() {
-  if (!server) server = new MockServer();
-  return server;
+  if (!servers.sim) servers.sim = new MockServer({ kind: 'sim' });
+  return servers.sim;
 }
 
-/** Looks like a WebSocket to CTraderClient, but talks to the practice server. */
+/** The live-prices practice server for an OANDA token (a new token starts a new feed). */
+export function livePracticeServer(token) {
+  if (!servers.live || servers.live.token !== token || servers.live.failed) {
+    servers.live?.destroy();
+    servers.live = new MockServer({ kind: 'live', token });
+  }
+  return servers.live;
+}
+
+export function currentPracticeServer(mode) {
+  return mode === 'live' ? servers.live : servers.sim;
+}
+
+/** Looks like a WebSocket to CTraderClient, but talks to a practice server. */
 export class MockSocket {
-  constructor() {
+  constructor(server = practiceServer()) {
     this.readyState = 0;
-    this.server = practiceServer();
+    this.server = server;
     setTimeout(() => {
       this.readyState = 1;
       this.server.connect(this);

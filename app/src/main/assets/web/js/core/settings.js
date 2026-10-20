@@ -36,6 +36,8 @@ export const DEFAULTS = {
   roundDist: {}, // per-instrument distance between round lines, by symbol
 
   strength: { minSpread: 1.0 },
+  // practice with live prices: raw-account costs around OANDA's mid price
+  live: { spreadFactor: 1, commission: 2.25 }, // spread x typical raw spread; USD per lot, one way
   favorites: ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'NZDUSD', 'USDCAD', 'USDCHF', 'EURJPY', 'GBPJPY', 'XAUUSD'],
   keepScreenOn: false,
 };

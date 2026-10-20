@@ -3,7 +3,7 @@
 import { h, clear, toggle, numberInput, selectBox, confirmBox, toast } from './dom.js';
 import { fmtMoney, parseNum } from '../core/util.js';
 import { bridge } from './bridge.js';
-import { practiceServer } from '../ctrader/mock.js';
+import { currentPracticeServer } from '../ctrader/mock.js';
 
 export class MoreView {
   constructor(root, { session, settings, onLogout, onChartSettings, version }) {
@@ -48,7 +48,12 @@ export class MoreView {
         ], v.dayMode, (x) => set((st) => { st.dayMode = x; })), 'H4 / D1 candles and pivots')),
       h('div', { class: 'card group' }, h('div', { class: 'group-title' }, 'Screen'),
         toggle('Keep the screen on', v.keepScreenOn, (on) => { set((st) => { st.keepScreenOn = on; }); bridge.keepScreenOn(on); })),
-      s.practice ? h('div', { class: 'card group' }, h('div', { class: 'group-title' }, 'Practice'),
+      s.mode === 'live' ? h('div', { class: 'card group' }, h('div', { class: 'group-title' }, 'Live practice'),
+        h('p', { class: 'muted small' }, 'Live market prices (the middle of OANDA\'s demo bid / ask) with these raw-account costs around them. Trades are simulated in the app.'),
+        field('Spread', num(v.live.spreadFactor, (st, x) => { st.live.spreadFactor = x; }), '× typical raw spread (EURUSD 0.1 pip, GBPJPY 0.9 …)'),
+        field('Commission', num(v.live.commission, (st, x) => { st.live.commission = x; currentPracticeServer('live')?.symbolsChanged(); }, -1), 'USD per lot, each side (Fusion: 2.25)'),
+        h('button', { class: 'btn wide danger', onclick: () => this.resetPractice() }, 'Reset live practice account to 10,000 USD')) : null,
+      s.mode === 'practice' ? h('div', { class: 'card group' }, h('div', { class: 'group-title' }, 'Practice'),
         h('p', { class: 'muted small' }, 'Simulated prices; nothing goes to cTrader.'),
         h('button', { class: 'btn wide danger', onclick: () => this.resetPractice() }, 'Reset practice account to 10,000 USD')) : null,
       h('div', { class: 'card group about' }, h('div', { class: 'group-title' }, 'About'),
@@ -66,7 +71,8 @@ export class MoreView {
     const demos = s.accounts.filter((x) => !x.isLive);
     clear(this.accountBox,
       h('div', { class: 'group-title' }, 'Account'),
-      s.account ? h('p', {}, h('b', {}, s.practice ? 'Practice account' : `Demo ${s.account.traderLogin ?? ''}`), ` · ${s.account.brokerTitleShort || s.trader?.brokerName || ''}`) : h('p', { class: 'muted' }, 'Not connected'),
+      s.account ? h('p', {}, h('b', {}, s.mode === 'live' ? 'Live practice account' : s.practice ? 'Practice account' : `Demo ${s.account.traderLogin ?? ''}`),
+        s.practice ? '' : ` · ${s.account.brokerTitleShort || s.trader?.brokerName || ''}`) : h('p', { class: 'muted' }, 'Not connected'),
       a ? h('p', { class: 'muted' }, `Balance ${fmtMoney(a.balance)} ${a.ccy}${s.trader?.leverage ? ` · leverage 1:${s.trader.leverage}` : ''}`) : null,
       demos.length > 1 ? h('label', { class: 'field inline' }, h('span', {}, 'Demo account'),
         selectBox(demos.map((d) => ({ value: d.ctidTraderAccountId, label: `${d.traderLogin} · ${d.brokerTitleShort || ''}` })), s.accountId, (id) => s.switchAccount(Number(id)).catch((e) => toast(e.message, 'error')))) : null,
@@ -76,8 +82,9 @@ export class MoreView {
 
   async resetPractice() {
     if (!(await confirmBox('Reset practice account', 'Close every practice trade and set the balance back to 10,000 USD?', 'Reset', 'danger'))) return;
-    practiceServer().reset();
-    await this.session.start('practice', {});
+    const mode = this.session.mode;
+    currentPracticeServer(mode)?.reset();
+    await this.session.start(mode, this.session.auth);
     toast('Practice account reset', 'ok');
   }
 }

@@ -379,7 +379,8 @@ export class QuickLotCard {
       const body = h('div', { class: 'confirm' },
         h('div', { class: `confirm-what ${side}` }, what),
         h('table', {}, rows.map(([k, v]) => h('tr', {}, h('td', {}, k), h('td', {}, v)))),
-        s.practice ? h('p', { class: 'muted small' }, 'Practice mode - simulated prices, no real order.') : h('p', { class: 'muted small' }, `Demo account ${s.account?.traderLogin ?? ''}`));
+        h('p', { class: 'muted small' }, s.mode === 'live' ? 'Live practice - real prices, simulated fill, no real order.'
+          : s.practice ? 'Practice mode - simulated prices, no real order.' : `Demo account ${s.account?.traderLogin ?? ''}`));
       const ok = await dialog({ title: 'Send order?', body, actions: [{ label: 'Cancel', value: false }, { label: `Send ${side.toUpperCase()}`, value: true, kind: side }], dismissValue: false });
       if (!ok) return;
     }

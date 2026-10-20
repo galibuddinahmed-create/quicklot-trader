@@ -6,7 +6,7 @@ Lean cTrader client for Android (demo accounts only) with the user's MT5 tools p
 
 - `app/src/main/java/com/gahmed/quicklottrader/` - thin Android shell. `MainActivity` hosts one WebView, serves `assets/web` at `https://appassets.androidplatform.net/web/` (`AssetServer`; ES modules don't load from file://), and exposes `window.QLAndroid` (getConfig, startLogin, exchangeCode, openExternal, vibrate, keepScreenOn). It calls back into the page through `window.QLNative.*` (onAuthResult, onTokenResult, onBack, onPause, onResume). `AuthActivity` shows cTrader's log-in page and catches the redirect URI to get the authorization code.
 - `app/src/main/assets/web/` - the actual app, plain ES modules, no build step.
-  - `js/ctrader/` - `protocol.js` (payload numbers, enums, error texts, reply normalization: enum names -> numbers, int64 strings -> numbers), `client.js` (one WebSocket, request/reply by clientMsgId, heartbeat, rate-limit lanes: history 5/s, other 50/s), `mock.js` (practice server speaking the same JSON).
+  - `js/ctrader/` - `protocol.js` (payload numbers, enums, error texts, reply normalization: enum names -> numbers, int64 strings -> numbers), `client.js` (one WebSocket, request/reply by clientMsgId, heartbeat, rate-limit lanes: history 5/s, other 50/s), `mock.js` (practice server speaking the same JSON), `livefeed.js` (OANDA price feed for live practice).
   - `js/core/` - `session.js` (auth, demo account, symbols, spots, candles, trading, P&L, conversions), `bars.js`, `time.js` (broker clock), `settings.js`, `strengthEngine.js`, `util.js`.
   - `js/ind/` - ports of the MT5 indicators (see below). Pure functions, tested in `tests/`.
   - `js/trade/` - `sizer.js` (QuickLot / Position Sizer lot math), `schedule.js` (market open?).
@@ -26,6 +26,12 @@ Lean cTrader client for Android (demo accounts only) with the user's MT5 tools p
 | `ui/primitives.js` CountdownPrimitive | CandleCountdown.mq5 | 25 px right of the candle at the bid, warning colour #FF4500 in the last 30 s. |
 | `trade/sizer.js` | QuickLot Panel 1.10 / Position Sizer 3.16c | lots = risk / (SL x value per lot + 2 x one-way commission), floor to step, then raised to the minimum lot (risk shown above target, amber). |
 
+## Connection modes (`session.mode`)
+
+- `api` - the real cTrader Open API, demo server only.
+- `practice` - `MockServer({ kind: 'sim' })`: made-up but consistent prices, account in `localStorage ql.practice`.
+- `live` - "live practice", `MockServer({ kind: 'live', token })`: real prices = the mid of OANDA's demo bid / ask (`livefeed.js`, polled every second, candles `price=M` with `dailyAlignment=17 America/New_York`), with the app's own raw-account spread (`RAW_SPREAD_PIPS` table x `settings.live.spreadFactor`) and commission (`settings.live.commission`, USD per lot per side, default 2.25 = Fusion). OANDA's own spread is never used: the user chose this because OANDA's spreads are too wide. Fills are simulated; account in `ql.livepractice`; OANDA token in `ql.oanda`. OANDA's REST API sends CORS headers, so no native code is involved. The market is "closed" when OANDA marks prices non-tradeable.
+
 ## Rules that aren't obvious from the code
 
 - **Broker clock = New York + 7 h** (Fusion Markets MT5). cTrader's own H4 / D1 bars are UTC-based, so H4 and D1 are built from H1 (`session.bars` with `tf.build`), and pivots use broker-clock days. Settings can switch the day end to UTC and the time axis to phone / UTC.
@@ -39,5 +45,5 @@ Lean cTrader client for Android (demo accounts only) with the user's MT5 tools p
 ## Building and testing
 
 - No Java / Android Studio on this PC. Edit -> commit -> push -> GitHub Actions builds the signed APK and publishes it on Releases (fixed link `.../releases/latest/download/QuickLot-Trader.apk`). Same signing key and 4 secrets as the other apps (Desktop\chat-notifier-signing).
-- Browser testing: serve `app/src/main/assets/web` over http (no-cache) and open `index.html`; use **practice mode**. The cTrader log-in only works in the APK. `window.QL` gives the session / chart / quicklot objects in the console.
+- Browser testing: serve `app/src/main/assets/web` over http (no-cache) and open `index.html`; use **practice mode**. For live practice without a real token, serve the repo root instead and swap `window.fetch` for `tests/fake-oanda.mjs` before starting. The cTrader log-in only works in the APK. `window.QL` gives the session / chart / quicklot objects in the console.
 - In the APK, `chrome://inspect` works only in debug builds (WebView debugging is off in release).
