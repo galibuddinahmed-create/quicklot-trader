@@ -9,7 +9,7 @@ const POLL_MS = 1000;
 const MAX_CANDLES = 5000;
 
 // OANDA granularity for each cTrader trendbar period used by the app
-export const GRANULARITY = { 1: 'M1', 5: 'M5', 7: 'M15', 8: 'M30', 9: 'H1', 10: 'H4', 12: 'D' };
+export const GRANULARITY = { 1: 'M1', 2: 'M2', 4: 'M4', 5: 'M5', 6: 'M10', 7: 'M15', 8: 'M30', 9: 'H1', 10: 'H4', 12: 'D' };
 
 const FX = ['EUR_USD', 'GBP_USD', 'AUD_USD', 'NZD_USD', 'USD_JPY', 'USD_CAD', 'USD_CHF', 'EUR_GBP', 'EUR_JPY', 'EUR_CHF', 'EUR_AUD',
   'EUR_NZD', 'EUR_CAD', 'GBP_JPY', 'GBP_CHF', 'GBP_AUD', 'GBP_NZD', 'GBP_CAD', 'AUD_JPY', 'AUD_NZD', 'AUD_CAD', 'AUD_CHF', 'NZD_JPY',

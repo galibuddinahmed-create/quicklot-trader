@@ -9,14 +9,16 @@ import {
   HOSTS, PT, ApiError, TradeSide, OrderType, ExecutionType, PositionStatus, TimeInForce,
 } from '../ctrader/protocol.js';
 import { decodeTrendbar, aggregateBars } from './bars.js';
-import { TF, HOUR, DAY } from './time.js';
+import { TF, DAY } from './time.js';
 
 const AUTH_KEY = 'ql.auth';
 const ACCOUNT_KEY = 'ql.account';
 const REFRESH_BEFORE_SEC = 5 * DAY;
 
 // widest history window asked for in one request (halved when cTrader says it's too wide)
-const MAX_SPAN_SEC = { M1: 5 * DAY, M5: 30 * DAY, M15: 60 * DAY, M30: 120 * DAY, H1: 200 * DAY, H4: 2 * 365 * DAY, D1: 5 * 365 * DAY };
+const MAX_SPAN_SEC = {
+  M1: 5 * DAY, M2: 10 * DAY, M4: 20 * DAY, M5: 30 * DAY, M10: 40 * DAY, M15: 60 * DAY, M30: 120 * DAY, H1: 200 * DAY, D1N: 5 * 365 * DAY,
+};
 
 export function loadAuth() {
   return store.get(AUTH_KEY, {});
@@ -494,12 +496,14 @@ export class Session extends Emitter {
 
   // ---- candles ----------------------------------------------------------------------------
 
-  /** `count` bars of `tf` ending now (the last one forming). H4 / D1 are built from H1. */
+  /** `count` bars of `tf` ending now (the last one forming). Built timeframes come from their base (time.js). */
   async bars(symbolId, tf, count, dayMode = 'ny') {
     if (tf.build) {
-      const hours = Math.ceil((count * tf.sec) / HOUR) + 24;
-      const h1 = await this.nativeBars(symbolId, TF.H1, Math.min(hours, 9000));
-      return aggregateBars(h1, tf, dayMode).slice(-count);
+      const base = TF[tf.build];
+      const per = Math.ceil(tf.sec / base.sec);
+      const n = Math.min(count * per + per, base.sec >= DAY ? 4000 : 9000);
+      const src = base.build ? await this.bars(symbolId, base, n, dayMode) : await this.nativeBars(symbolId, base, n);
+      return aggregateBars(src, tf, dayMode).slice(-count);
     }
     return this.nativeBars(symbolId, tf, count);
   }

@@ -79,7 +79,7 @@ function simulatedMid(sym, t) {
   return usdValue(sym.base, t) / usdValue(sym.quote, t);
 }
 
-const SECS = { 1: 60, 5: 300, 7: 900, 8: 1800, 9: 3600, 10: 14400, 12: 86400 };
+const SECS = { 1: 60, 2: 120, 3: 180, 4: 240, 5: 300, 6: 600, 7: 900, 8: 1800, 9: 3600, 10: 14400, 12: 86400 };
 
 function encodeBar(t, o, h, l, c, v) {
   const lowI = Math.round(l * 1e5);

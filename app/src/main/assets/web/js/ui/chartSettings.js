@@ -73,6 +73,8 @@ export function openChartSettings({ settings, chart }) {
       toggle('Show', v.ind.countdown.on, (on) => set((s) => { s.ind.countdown.on = on; })),
       pair('Warning colour at (s)', num(v.ind.countdown.warnSec, (s, x) => { s.ind.countdown.warnSec = Math.round(x); }, 0))),
     group('Other',
+      toggle('Keep the current price in the middle', v.centerPrice, (on) => { set((s) => { s.centerPrice = on; }); chart.resetView(); },
+        'While the newest candle is on screen. The ⌖ button brings the price back any time.'),
       toggle('Pair strength panel', v.ind.pairStrength.on, (on) => set((s) => { s.ind.pairStrength.on = on; })),
       toggle('Ask price line', v.ind.askLine, (on) => set((s) => { s.ind.askLine = on; }))),
   );

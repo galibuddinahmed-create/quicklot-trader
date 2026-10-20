@@ -17,7 +17,11 @@ import { pairStatus, strengthColor, CCY } from '../ind/strength.js';
 import { SegmentsPrimitive, RoundLinesPrimitive, CountdownPrimitive } from './primitives.js';
 import { h, setText, clear } from './dom.js';
 
-const BAR_COUNT = { M1: 1500, M5: 2000, M15: 2000, M30: 2000, H1: 2000, H4: 1000, D1: 400 };
+// candles per timeframe (built ones are limited by how much base history one load should fetch)
+const BAR_COUNT = {
+  M1: 1500, M2: 1500, M3: 1500, M4: 1500, M5: 2000, M6: 1500, M10: 1500, M12: 1500, M15: 2000, M20: 1500, M30: 2000,
+  H1: 2000, H2: 1500, H3: 1200, H4: 1000, H6: 600, H8: 500, H12: 400, D1: 300, W1: 300, MN1: 120,
+};
 const RN_STEP_KEY = 'ql.rnStep';
 
 // colours from the template (MT5 stores them as BGR integers)
@@ -87,12 +91,15 @@ export class ChartView extends Emitter {
       kineticScroll: { touch: true, mouse: false },
     });
 
+    // every price-pane series centres its auto-scale on the bid, so together they keep the price mid-screen
+    const centered = { autoscaleInfoProvider: (base) => this.centerOnPrice(base()) };
+    this.lineOptsCentered = (color, width, style) => ({ ...lineOpts(color, width, style), ...centered });
     this.candles = this.chart.addSeries(CandlestickSeries, {
       upColor: COLORS.up, downColor: COLORS.down, borderUpColor: COLORS.up, borderDownColor: COLORS.down,
-      wickUpColor: COLORS.up, wickDownColor: COLORS.down, priceLineColor: COLORS.bid, priceLineWidth: 1,
+      wickUpColor: COLORS.up, wickDownColor: COLORS.down, priceLineColor: COLORS.bid, priceLineWidth: 1, ...centered,
     });
-    this.bb = ['up', 'mid', 'lo'].map(() => this.chart.addSeries(LineSeries, lineOpts('#3CB371')));
-    this.ema = this.chart.addSeries(LineSeries, lineOpts('#FFFFFF', 2));
+    this.bb = ['up', 'mid', 'lo'].map(() => this.chart.addSeries(LineSeries, this.lineOptsCentered('#3CB371')));
+    this.ema = this.chart.addSeries(LineSeries, this.lineOptsCentered('#FFFFFF', 2));
     this.mas = [];
 
     this.priceSegs = new SegmentsPrimitive();
@@ -175,7 +182,7 @@ export class ChartView extends Emitter {
         this.pivotSrc = h1;
       }
       this.updatePivots();
-      const d1 = await this.session.nativeBars(sym.id, TF.D1, 62);
+      const d1 = await this.session.nativeBars(sym.id, TF.D1N, 62);
       if (gen !== this.gen) return;
       this.computeRoundStep(d1.slice(0, -1));
       this.drawRound();
@@ -262,6 +269,32 @@ export class ChartView extends Emitter {
     ts.scrollToRealTime();
   }
 
+  /** The reset button: newest candles in view, normal zoom, both price scales back on auto. */
+  resetView() {
+    for (const pane of [0, 1]) {
+      try { this.chart.priceScale('right', pane).setAutoScale(true); } catch { /* pane not there */ }
+    }
+    this.initialZoom();
+    this.countdown.update();
+  }
+
+  /**
+   * Auto-scale range made symmetric around the bid, so the current price sits mid-screen
+   * ("Keep the price in the middle"). Only while the newest candle is on screen: looking back
+   * in history scales to what is shown.
+   */
+  centerOnPrice(info) {
+    if (!info?.priceRange || !this.settings.v.centerPrice || !this.bars.length) return info;
+    const bid = this.lastQuote?.bid ?? this.bars[this.bars.length - 1].c;
+    const range = this.chart.timeScale().getVisibleLogicalRange();
+    const last = this.bars.length - 1;
+    if (!(bid > 0) || !range || range.to < last || range.from > last) return info;
+    const { minValue, maxValue } = info.priceRange;
+    const half = Math.max(bid - minValue, maxValue - bid, 0);
+    if (!(half > 0)) return info;
+    return { priceRange: { minValue: bid - half, maxValue: bid + half }, margins: info.margins };
+  }
+
   computeIndicators() {
     const ind = this.settings.v.ind;
     const c = this.bars.map((b) => b.c);
@@ -276,7 +309,7 @@ export class ChartView extends Emitter {
   syncMaSeries() {
     const want = this.settings.v.ind.mas;
     while (this.mas.length > want.length) this.chart.removeSeries(this.mas.pop());
-    while (this.mas.length < want.length) this.mas.push(this.chart.addSeries(LineSeries, lineOpts('#FFFFFF')));
+    while (this.mas.length < want.length) this.mas.push(this.chart.addSeries(LineSeries, this.lineOptsCentered('#FFFFFF')));
     want.forEach((m, i) => this.mas[i].applyOptions({ color: m.color || '#FFA500', lineWidth: m.width || 1 }));
   }
 
@@ -363,7 +396,7 @@ export class ChartView extends Emitter {
     if (!cd.on || !this.bars.length) { this.countdown.set(null); return; }
     const last = this.bars[this.bars.length - 1];
     const nowUtc = this.session.now() / 1000;
-    const end = barEnd(last.t, this.tf);
+    const end = barEnd(last.t, this.tf, this.settings.v.dayMode);
     const remain = end - nowUtc;
     const bid = this.lastQuote?.bid ?? this.session.quote(this.sym.id)?.bid ?? last.c;
     const warn = cd.warnSec > 0 && remain > 0 && remain <= cd.warnSec;
@@ -381,7 +414,7 @@ export class ChartView extends Emitter {
     if (this.tf.sec >= DAY) return null;
     const src = this.pivotSrc || this.bars;
     if (!src.length) return null;
-    return this.tf.sec <= TF.H4.sec ? aggregateBars(src, TF.D1, dayMode) : null;
+    return aggregateBars(src, TF.D1, dayMode); // every intraday timeframe nests in broker-clock days
   }
 
   updatePivots() {
@@ -495,7 +528,7 @@ export class ChartView extends Emitter {
     this.chart.panes()[1]?.setStretchFactor(ind.stoch.on ? 0.22 : 0.0001);
     if (this.sym && this.lastRoundKey !== JSON.stringify([this.settings.v.roundDist[this.sym.plain], ind.round.half])) {
       this.lastRoundKey = JSON.stringify([this.settings.v.roundDist[this.sym.plain], ind.round.half]);
-      this.session.nativeBars(this.sym.id, TF.D1, 62).then((d1) => { this.computeRoundStep(d1.slice(0, -1)); this.drawRound(); }).catch(() => {});
+      this.session.nativeBars(this.sym.id, TF.D1N, 62).then((d1) => { this.computeRoundStep(d1.slice(0, -1)); this.drawRound(); }).catch(() => {});
     }
     this.drawAll(false);
     this.updatePivots();

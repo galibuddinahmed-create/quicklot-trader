@@ -71,6 +71,15 @@ small, .small { font-size: 12px; }
 .tfs::-webkit-scrollbar { display: none; }
 .tf { padding: 6px 8px; border-radius: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
 .tf.on { background: #1d2a44; color: #9cc3ff; }
+.tf.more { font-size: 16px; line-height: 1; padding: 4px 8px; }
+.tf-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.tf-tile { display: flex; align-items: stretch; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.tf-tile.on { border-color: var(--accent); }
+.tf-pick { flex: 1; padding: 10px 4px; font-weight: 600; font-size: 14px; }
+.tf-tile.on .tf-pick { color: #9cc3ff; }
+.tf-pin { width: 30px; display: flex; align-items: center; justify-content: center; color: var(--dim); border-left: 1px solid var(--line); }
+.tf-pin.on { color: var(--pp); }
+.tf-pin.on .icon { fill: var(--pp); }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; border-radius: 8px; color: var(--muted); }
 .icon-btn:active { background: var(--panel-2); }
 

@@ -10,17 +10,37 @@ export const HOUR = 3600;
 export const DAY = 86400;
 export const WEEK = 7 * DAY;
 
-// period = cTrader's ProtoOATrendbarPeriod. build = built here from H1 bars on the broker clock.
+// All 21 MT5 timeframes. period = cTrader's ProtoOATrendbarPeriod for the ones downloaded as they
+// are; build = made here from a smaller timeframe, on the broker clock. The download set (M1, M2,
+// M4, M5, M10, M15, M30, H1, daily) exists both at cTrader and at OANDA (which has no M3), so the
+// rest are built: M3 from M1, M6 from M2, M12 from M4, M20 from M10, H2-H12 and D1 from H1
+// (broker-clock hours and days, like MT5), W1 / MN1 from downloaded daily bars.
 export const TIMEFRAMES = [
   { id: 'M1', sec: MIN, period: 1 },
+  { id: 'M2', sec: 2 * MIN, period: 2 },
+  { id: 'M3', sec: 3 * MIN, build: 'M1' },
+  { id: 'M4', sec: 4 * MIN, period: 4 },
   { id: 'M5', sec: 5 * MIN, period: 5 },
+  { id: 'M6', sec: 6 * MIN, build: 'M2' },
+  { id: 'M10', sec: 10 * MIN, period: 6 },
+  { id: 'M12', sec: 12 * MIN, build: 'M4' },
   { id: 'M15', sec: 15 * MIN, period: 7 },
+  { id: 'M20', sec: 20 * MIN, build: 'M10' },
   { id: 'M30', sec: 30 * MIN, period: 8 },
   { id: 'H1', sec: HOUR, period: 9 },
-  { id: 'H4', sec: 4 * HOUR, period: 10, build: 'H1' },
-  { id: 'D1', sec: DAY, period: 12, build: 'H1' },
+  { id: 'H2', sec: 2 * HOUR, build: 'H1' },
+  { id: 'H3', sec: 3 * HOUR, build: 'H1' },
+  { id: 'H4', sec: 4 * HOUR, build: 'H1' },
+  { id: 'H6', sec: 6 * HOUR, build: 'H1' },
+  { id: 'H8', sec: 8 * HOUR, build: 'H1' },
+  { id: 'H12', sec: 12 * HOUR, build: 'H1' },
+  { id: 'D1', sec: DAY, build: 'H1' },
+  { id: 'W1', sec: WEEK, build: 'D1N', calendar: 'week' },
+  { id: 'MN1', sec: 31 * DAY, build: 'D1N', calendar: 'month' },
 ];
 export const TF = Object.fromEntries(TIMEFRAMES.map((t) => [t.id, t]));
+// daily bars as the server sends them (cTrader's D1 / OANDA's NY-aligned D), for W1 / MN1 and the ADR
+TF.D1N = { id: 'D1N', sec: DAY, period: 12 };
 
 /** Unix seconds of the n-th Sunday (n >= 1) of a UTC month, at 00:00 UTC. */
 function nthSunday(year, month, n) {
@@ -52,10 +72,31 @@ export function brokerOffset(utc, dayMode = 'ny') {
 export function barStart(utc, tf, dayMode = 'ny') {
   if (tf.sec <= HOUR) return Math.floor(utc / tf.sec) * tf.sec; // the offset is whole hours
   const off = brokerOffset(utc, dayMode);
-  return Math.floor((utc + off) / tf.sec) * tf.sec - off;
+  const s = utc + off;
+  let local;
+  if (tf.calendar === 'week') {
+    // MT5 weeks start on Sunday 00:00 broker time (1970-01-01 was a Thursday)
+    const day = Math.floor(s / DAY);
+    local = (day - ((day + 4) % 7)) * DAY;
+  } else if (tf.calendar === 'month') {
+    const d = new Date(s * 1000);
+    local = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 1000;
+  } else {
+    local = Math.floor(s / tf.sec) * tf.sec;
+  }
+  // the clock offset at the bar's start, not at this tick: a week or month that contains a US
+  // clock change must still be one bar
+  return local - brokerOffset(local - off, dayMode);
 }
 
-export function barEnd(start, tf) {
+/** Close time of the bar that opened at `start` (months are not a fixed length). */
+export function barEnd(start, tf, dayMode = 'ny') {
+  if (tf.calendar === 'month') {
+    const off = brokerOffset(start, dayMode);
+    const d = new Date((start + off) * 1000);
+    const next = Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000;
+    return next - brokerOffset(next - off, dayMode);
+  }
   return start + tf.sec;
 }
 

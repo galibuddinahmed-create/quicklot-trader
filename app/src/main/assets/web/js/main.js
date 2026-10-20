@@ -4,7 +4,7 @@
 import { session, loadAuth, saveAuth } from './core/session.js';
 import { settings } from './core/settings.js';
 import { store, fmtMoney, fmtSigned } from './core/util.js';
-import { TIMEFRAMES } from './core/time.js';
+import { TF } from './core/time.js';
 import { StrengthEngine } from './core/strengthEngine.js';
 import { TradeSide } from './ctrader/protocol.js';
 import { h, clear, setText, icon, popBack, toast } from './ui/dom.js';
@@ -17,6 +17,7 @@ import { StrengthView } from './ui/strengthView.js';
 import { MoreView } from './ui/more.js';
 import { ConnectView, OANDA_KEY } from './ui/connect.js';
 import { openChartSettings } from './ui/chartSettings.js';
+import { openTimeframePicker, pinnedTimeframes } from './ui/timeframes.js';
 
 const MODE_KEY = 'ql.mode';
 const SCREENS = [
@@ -57,6 +58,7 @@ root.append(topbar, screensEl, tabbar, connectEl);
 const symBtn = h('button', { class: 'sym-btn', onclick: () => pickSymbol(session, settings, (s) => openChart(s)) }, h('b', {}, '—'), icon('down', 16));
 const tfBar = h('div', { class: 'tfs' });
 const chartHead = h('div', { class: 'chart-head' }, symBtn, tfBar,
+  h('button', { class: 'icon-btn', 'aria-label': 'Back to the current price', title: 'Back to the current price', onclick: () => chart.resetView() }, icon('target', 20)),
   h('button', { class: 'icon-btn', 'aria-label': 'Indicators', onclick: () => openChartSettings({ settings, chart }) }, icon('gear', 20)));
 const chartBox = h('div', { class: 'chart-box' });
 const qlBox = h('div', { class: 'ql-box' });
@@ -72,9 +74,16 @@ const connect = new ConnectView(connectEl, { onConnect: startSession });
 // handle for debugging from the browser console / chrome://inspect
 globalThis.QL = { session, settings, strength, chart, quicklot, trades, connect };
 
+/** Pinned timeframes, the open one if it isn't pinned, and "more" for all 21. */
 function renderTfs() {
-  const cur = settings.v.lastTf;
-  clear(tfBar, TIMEFRAMES.map((tf) => h('button', { class: `tf${tf.id === cur ? ' on' : ''}`, onclick: () => setTf(tf.id) }, tf.id)));
+  const cur = TF[settings.v.lastTf] ? settings.v.lastTf : 'M30';
+  const ids = pinnedTimeframes(settings);
+  renderedTfKey = settings.v.tfBar.join();
+  if (!ids.includes(cur)) ids.push(cur);
+  clear(tfBar,
+    ids.map((id) => h('button', { class: `tf${id === cur ? ' on' : ''}`, onclick: () => setTf(id) }, id)),
+    h('button', { class: 'tf more', 'aria-label': 'All timeframes', onclick: () => openTimeframePicker({ settings, current: cur, onPick: setTf }) }, '⋯'));
+  tfBar.querySelector('.tf.on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
 }
 
 function show(id) {
@@ -127,6 +136,8 @@ function renderStatus({ status, text } = { status: session.status, text: session
   if (status === 'reconnecting') topbar.classList.add('warn'); else topbar.classList.remove('warn');
 }
 
+settings.on('change', () => { if (settings.v.tfBar.join() !== renderedTfKey) renderTfs(); });
+let renderedTfKey = '';
 session.on('trader', renderTop);
 session.on('pnl', renderTop);
 session.on('positions', () => { renderTop(); drawTradeLines(); });

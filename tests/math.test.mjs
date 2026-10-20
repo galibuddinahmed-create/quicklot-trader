@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const W = '../app/src/main/assets/web/js';
-const { usDst, brokerOffset, barStart, TF, HOUR, forexWeekendClosed } = await import(`${W}/core/time.js`);
+const TFmod = await import(`${W}/core/time.js`);
+const { usDst, brokerOffset, barStart, TF, HOUR, forexWeekendClosed } = TFmod;
 const { aggregateBars, applyTick, decodeTrendbar } = await import(`${W}/core/bars.js`);
 const { sma, ema, atr, adx, bollinger } = await import(`${W}/ind/ta.js`);
 const { stochDivergence } = await import(`${W}/ind/stochdiv.js`);
@@ -49,6 +50,34 @@ test('H4 and D1 bars start on the New York close clock', () => {
   assert.equal(barStart(t, TF.H1), utc('2026-10-20T12:00:00Z'));
   assert.equal(barStart(utc('2026-12-02T12:30:00Z'), TF.D1), utc('2026-12-01T22:00:00Z')); // winter GMT+2
   assert.equal(barStart(t, TF.D1, 'utc'), utc('2026-10-20T00:00:00Z'));
+});
+
+test('all 21 MT5 timeframes, and the built ones start where MT5 starts them', () => {
+  const { TIMEFRAMES, barEnd } = TFmod;
+  assert.deepEqual(TIMEFRAMES.map((t) => t.id), ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M10', 'M12', 'M15', 'M20', 'M30',
+    'H1', 'H2', 'H3', 'H4', 'H6', 'H8', 'H12', 'D1', 'W1', 'MN1']);
+  for (const t of TIMEFRAMES) assert.ok(t.period || t.build, `${t.id} needs a download period or a base`);
+  const t = utc('2026-10-21T13:47:00Z'); // Wednesday, broker 16:47 (GMT+3)
+  assert.equal(barStart(t, TF.M3), utc('2026-10-21T13:45:00Z'));
+  assert.equal(barStart(t, TF.M20), utc('2026-10-21T13:40:00Z'));
+  assert.equal(barStart(t, TF.H3), utc('2026-10-21T12:00:00Z')); // broker 15:00
+  assert.equal(barStart(t, TF.H8), utc('2026-10-21T13:00:00Z')); // broker 16:00
+  assert.equal(barStart(t, TF.H12), utc('2026-10-21T09:00:00Z')); // broker 12:00
+  assert.equal(barStart(t, TF.W1), utc('2026-10-17T21:00:00Z')); // Sunday 00:00 broker
+  assert.equal(barStart(t, TF.MN1), utc('2026-09-30T21:00:00Z')); // 1 October 00:00 broker
+  assert.equal(barEnd(barStart(t, TF.MN1), TF.MN1), utc('2026-10-31T21:00:00Z'));
+  // November 2026 has the US clock change (Sunday 1st): still one monthly bar, starting at the
+  // broker's 1 November 00:00 (GMT+3, before the change)
+  const nov = [utc('2026-11-02T12:00:00Z'), utc('2026-11-20T12:00:00Z'), utc('2026-11-30T12:00:00Z')].map((x) => barStart(x, TF.MN1));
+  assert.deepEqual([...new Set(nov)], [utc('2026-10-31T21:00:00Z')]);
+  // March 2027: the change is on the 14th, mid-month
+  const mar = [utc('2027-03-02T12:00:00Z'), utc('2027-03-25T12:00:00Z')].map((x) => barStart(x, TF.MN1));
+  assert.equal(new Set(mar).size, 1);
+  const m1 = walk(30, { sec: 60, t0: utc('2026-10-21T13:00:00Z') });
+  const m3 = aggregateBars(m1, TF.M3);
+  assert.equal(m3.length, 10);
+  assert.equal(m3[1].o, m1[3].o);
+  assert.equal(m3[1].c, m1[5].c);
 });
 
 test('forex weekend is Friday 17:00 to Sunday 17:00 New York', () => {

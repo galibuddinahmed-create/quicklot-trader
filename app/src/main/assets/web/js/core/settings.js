@@ -22,6 +22,8 @@ export const DEFAULTS = {
   // chart
   lastSymbol: 'EURUSD',
   lastTf: 'M30',
+  tfBar: ['M1', 'M5', 'M15', 'M30', 'H1', 'H4', 'D1', 'W1'], // timeframes pinned to the chart's top row
+  centerPrice: true, // auto-scale keeps the current price in the middle of the chart
   ind: {
     bb: { on: true, period: 20, dev: 2, color: '#3CB371' },
     ema: { on: true, period: 200, method: 'ema', color: '#FFFFFF', width: 2 },

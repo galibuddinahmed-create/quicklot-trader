@@ -35,6 +35,8 @@ Lean cTrader client for Android (demo accounts only) with the user's MT5 tools p
 ## Rules that aren't obvious from the code
 
 - **Broker clock = New York + 7 h** (Fusion Markets MT5). cTrader's own H4 / D1 bars are UTC-based, so H4 and D1 are built from H1 (`session.bars` with `tf.build`), and pivots use broker-clock days. Settings can switch the day end to UTC and the time axis to phone / UTC.
+- **All 21 MT5 timeframes** (`time.js TIMEFRAMES`). Only M1, M2, M4, M5, M10, M15, M30, H1 and daily (`TF.D1N`) are downloaded - the set both cTrader and OANDA have (OANDA has no M3). M3 <- M1, M6 <- M2, M12 <- M4, M20 <- M10, H2-H12 and D1 <- H1, W1 / MN1 <- D1N. W1 starts Sunday 00:00 broker time like MT5; `barStart` takes the clock offset at the bar's start so a week / month with a US clock change stays one bar. The chart's top row shows the pinned ones (`settings.tfBar`), the ⋯ sheet all of them.
+- **Reset button (⌖)** = `ChartView.resetView()`: newest bars, default spacing, auto-scale on. `settings.centerPrice` (default on) makes every price-pane series' `autoscaleInfoProvider` symmetric around the bid while the newest candle is on screen, so the price sits mid-chart.
 - **Demo only**: always `HOSTS.demo`; live accounts are filtered out in `session.connectAndAuth`.
 - Market orders send SL / TP as **relative** distances (`relativeStopLoss`), as cTrader requires; pending orders send absolute prices.
 - The OAuth token exchange must run natively (`MainActivity.exchangeCode`): `openapi.ctrader.com/apps/token` sends no CORS headers. Token refresh runs over the WebSocket (`REFRESH_TOKEN_REQ`).
