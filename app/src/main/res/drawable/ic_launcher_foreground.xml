@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three candlesticks. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M37,34h2v8h4v22h-4v10h-2v-10h-4v-22h4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M53,30h2v12h4v16h-4v14h-2v-14h-4v-16h4z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M69,38h2v6h4v24h-4v8h-2v-8h-4v-24h4z" />
+</vector>
